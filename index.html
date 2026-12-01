@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ms">
 <head>
-<!-- Money+ AutoUpdate BNPL Month Filter + Purchase Total 2026-11-24 -->
+<!-- Money+ AutoUpdate BNPL Individual Payment + Provider Remaining 2026-12-01 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Money+ V20 Project Tracker</title>
@@ -547,6 +547,10 @@ body{max-width:480px!important;margin:0 auto!important;color:var(--ink)!importan
     <div class="small" id="bnplHeroLabel">JUMLAH BNPL BULAN DIPILIH</div>
     <div class="big" id="bnplThisMonth">RM0</div>
     <div class="small" id="bnplCount">0 pelan aktif</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
+      <div><div class="small" id="bnplPaidLabel">DAH BAYAR</div><b id="bnplPaidAmount">RM0</b></div>
+      <div><div class="small" id="bnplUnpaidLabel">BAKI BELUM BAYAR</div><b id="bnplUnpaidAmount">RM0</b></div>
+    </div>
   </div>
 
   <div class="ownerTabs v18OwnerTabs" id="bnplOwnerTabs">
@@ -1628,8 +1632,9 @@ planForecast.innerHTML=note+rows;openingBalance.value=db.openingBalance||'';txLi
  activeBnpl.forEach(({p,i})=>{
    const provider=(p.provider||'BNPL').trim();
    const key=provider.toUpperCase();
-   if(!bnplGroups[key])bnplGroups[key]={provider,total:0,indexes:[]};
+   if(!bnplGroups[key])bnplGroups[key]={provider,total:0,paid:0,indexes:[]};
    bnplGroups[key].total+=bnplInstallment(p);
+   if(bnplPaidThisMonth(p,commitN))bnplGroups[key].paid+=bnplInstallment(p);
    bnplGroups[key].indexes.push(i);
  });
 
@@ -1639,19 +1644,22 @@ planForecast.innerHTML=note+rows;openingBalance.value=db.openingBalance||'';txLi
      const mk=monthKey(commitN);
      const allPaid=g.indexes.length>0&&g.indexes.every(i=>bnplPaidThisMonth(db.bnpl[i],commitN));
      const idxs=encodeURIComponent(JSON.stringify(g.indexes));
+     const remaining=Math.max(0,Math.round((g.total-g.paid)*100)/100);
+     const status=allPaid?L('Dah bayar semua','Fully paid'):g.paid>0?L('Sebahagian dibayar','Partly paid'):L('Belum bayar','Unpaid');
      return `<div class="item ${allPaid?'paid':''}">
-       <span><b class="nm">🛍️ BNPL - ${String(g.provider).toUpperCase()}</b></span>
+       <span><b class="nm">🛍️ BNPL - ${String(g.provider).toUpperCase()}</b><br><span class="small">${status}</span></span>
        <span style="text-align:right">
-         <b>${rm(g.total)}</b><br>
+         <b class="bnplProviderRemaining">${rm(remaining)}</b><br>
+         <span class="small">${L('Baki belum bayar','Unpaid balance')}</span><br>
          <button style="min-height:32px;padding:5px 8px;font-size:10px" onclick="toggleBnplProviderPaid(decodeURIComponent('${idxs}'),'${mk}')">
-           ${allPaid?('✓ '+L('Dah Bayar','Paid')+' • '+commitMonthShort(commitN)):(L('Tanda Bayar','Mark Paid')+' • '+commitMonthShort(commitN))}
+           ${allPaid?L('✓ Dah Bayar • Undo','✓ Paid • Undo'):L('Tanda Bayar Semua','Mark All Paid')}
          </button>
        </span>
      </div>`;
    }).join('');
 
  if(cmListEl){
-   cmListEl.innerHTML=(filter==='BNPL_AUTO'?bnplHtml:(manualHtml+bnplHtml))||`<p class="small">${t('noRecords')}</p>`;
+   cmListEl.innerHTML=(filter==='BNPL_AUTO'?bnplHtml:(manualHtml+(filter==='Semua'?bnplHtml:'')))||`<p class="small">${t('noRecords')}</p>`;
  }
  if(document.getElementById('savingProtectedTotal')){
    const savings=db.commit.map((c,i)=>({...c,i})).filter(c=>c.type==='Savings Reserve');
@@ -2292,7 +2300,14 @@ function renderV18BNPL(){
   const monthInput=document.getElementById('bnplMonthFilter');
   if(monthInput)monthInput.value=bnplMonthInputValue(n);
 
-  setText('bnplThisMonth',rm(active.reduce((z,p)=>z+bnplInstallment(p),0)));
+  const scheduled=active.reduce((z,p)=>z+bnplInstallment(p),0);
+  const paidAmount=active.filter(p=>bnplPaidThisMonth(p,n)).reduce((z,p)=>z+bnplInstallment(p),0);
+  const remaining=Math.max(0,Math.round((scheduled-paidAmount)*100)/100);
+  setText('bnplThisMonth',rm(scheduled));
+  setText('bnplPaidLabel',L('DAH BAYAR','PAID'));
+  setText('bnplUnpaidLabel',L('BAKI BELUM BAYAR','UNPAID BALANCE'));
+  setText('bnplPaidAmount',rm(paidAmount));
+  setText('bnplUnpaidAmount',rm(remaining));
   setText('bnplCount',active.length+' '+t('activePlans'));
   setText('bnplHeroLabel',L('JUMLAH BNPL ','TOTAL BNPL ')+monthLabel.toUpperCase());
   setText('activeBnplTitle',L('BNPL ','BNPL ')+monthLabel);
@@ -2312,14 +2327,15 @@ function renderV18BNPL(){
     return `<div class="item ${paid?'paid':''}">
       <span style="flex:1">
         <b>${p.provider} — ${p.name}</b><br>
-        <span class="small">${v18OwnerLabel(ownerOf(p))} • ${rm(inst)}/${L('bulan','month')}</span>
+        <span class="small">${v18OwnerLabel(ownerOf(p))} • ${L('Total pelan','Plan total')}: ${rm(total)}</span>
         <div class="v18StatusRow">
           <span class="pill ${paid?'ok':'warn'}">${paid?'✓ '+L('Dah Bayar','Paid'):L('Belum Bayar','Unpaid')} • ${commitMonthShort(n)}</span>
         </div>
       </span>
       <span style="text-align:right">
-        <b>${rm(total)}</b><br>
-        <button class="v18TinyBtn" onclick="toggleBnplPaid(${p.i},'${monthKey(n)}')">${paid?L('Undo','Undo'):L('Tanda Bayar','Mark Paid')}</button><br>
+        <b class="bnplMonthlyAmount">${rm(inst)}</b><br>
+        <span class="small">${L('Ansuran bulan ini','Monthly installment')}</span><br>
+        <button class="v18TinyBtn" onclick="toggleBnplPaid(${p.i},'${monthKey(n)}')">${paid?('✓ '+L('Dah Bayar • Undo','Paid • Undo')):L('Tanda Bayar','Mark Paid')}</button><br>
         <button class="secondary v18TinyBtn" onclick="editBNPL(${p.i})">Edit</button>
         <button class="danger v18TinyBtn" onclick="deleteBNPL(${p.i})">${L('Padam','Delete')}</button>
       </span>
@@ -2636,7 +2652,7 @@ addBNPL=function(){
     if(totalInstallments<=0||paidInstallments<0||paidInstallments>=totalInstallments||installment<=0||!nextDue)return alert(L('Lengkapkan maklumat ansuran dan tarikh bayaran seterusnya.','Complete the installment details and next due date.'));
     item={mode:'ongoing',provider,name,orderAmount,totalPayable,totalInstallments,paidInstallments,installment,nextDue,owner,paidMonths:{}};
   }
-  if(editingBnplIndex>=0){item.paidMonths=db.bnpl[editingBnplIndex].paidMonths||{};db.bnpl[editingBnplIndex]=item}
+  if(editingBnplIndex>=0){const old=db.bnpl[editingBnplIndex];item.paidMonths=old.paidMonths||{};if(old._autoId)item._autoId=old._autoId;db.bnpl[editingBnplIndex]=item}
   else db.bnpl.push(item);
   save();cancelBNPLEdit();render();
 };
