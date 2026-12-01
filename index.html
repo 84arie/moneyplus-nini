@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ms">
 <head>
-<!-- Money+ AutoUpdate BNPL Individual Payment + Provider Remaining 2026-12-01 -->
+<!-- Money+ AutoUpdate BNPL Due Date + Individual Payment + Provider Remaining 2026-12-01 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Money+ V20 Project Tracker</title>
@@ -2324,10 +2324,13 @@ function renderV18BNPL(){
 
   if(document.getElementById('bnplList'))bnplList.innerHTML=active.map(p=>{
     const inst=bnplInstallment(p),paid=bnplPaidThisMonth(p,n),total=bnplPlanTotal(p);
+    const dueDate=bnplDueDateInMonth(p,n);
+    const dueLabel=dueDate&&!Number.isNaN(dueDate.getTime())?new Intl.DateTimeFormat(lang==='bm'?'ms-MY':'en-MY',{day:'2-digit',month:'short',year:'numeric'}).format(dueDate):L('Belum ditetapkan','Not set');
     return `<div class="item ${paid?'paid':''}">
       <span style="flex:1">
         <b>${p.provider} — ${p.name}</b><br>
         <span class="small">${v18OwnerLabel(ownerOf(p))} • ${L('Total pelan','Plan total')}: ${rm(total)}</span>
+        <div class="small bnplDueDate" style="margin-top:4px;color:var(--ink);font-weight:750">📅 ${L('Tarikh Bayaran','Due Date')}: ${dueLabel}</div>
         <div class="v18StatusRow">
           <span class="pill ${paid?'ok':'warn'}">${paid?'✓ '+L('Dah Bayar','Paid'):L('Belum Bayar','Unpaid')} • ${commitMonthShort(n)}</span>
         </div>
