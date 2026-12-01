@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ms">
 <head>
-<!-- Money+ AutoUpdate BNPL Due Date + Individual Payment + Provider Remaining 2026-12-01 -->
+<!-- Money+ AutoUpdate BNPL Due Date Sort + Filter + Individual Payment 2026-12-01 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Money+ V20 Project Tracker</title>
@@ -581,6 +581,13 @@ body{max-width:480px!important;margin:0 auto!important;color:var(--ink)!importan
 
   <div class="card">
     <div class="sectionTitle"><b id="activeBnplTitle">BNPL Aktif</b><span class="small" id="bnplListMeta"></span></div>
+    <div style="margin:8px 0 12px">
+      <label for="bnplDueFilter" id="bnplDueFilterLabel">Filter Tarikh Bayaran</label>
+      <select id="bnplDueFilter" onchange="setBnplDueFilter(this.value)" style="margin:0;width:100%;min-height:40px">
+        <option value="">Semua tarikh</option>
+      </select>
+      <div id="bnplDueFilterSummary" class="small hidden" style="margin-top:7px"></div>
+    </div>
     <div id="bnplList"></div>
   </div>
 
@@ -2186,6 +2193,16 @@ txDate.value=new Date().toISOString().slice(0,10);if(document.getElementById('ho
 /* Money+ V18 UI overrides: preserve V17 data/calculation engine */
 let moneyOwnerFilter='all';
 let bnplOwnerFilter='all';
+let bnplDueFilterValue='';
+function setBnplDueFilter(v){bnplDueFilterValue=v||'';renderV18BNPL()}
+function bnplDueKey(p,d){
+  const dt=bnplDueDateInMonth(p,d);
+  return dt&&!Number.isNaN(dt.getTime())?dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'):'unknown';
+}
+function bnplDueFilterLabelFor(key){
+  if(key==='unknown')return L('Belum ditetapkan','Not set');
+  return new Intl.DateTimeFormat(lang==='bm'?'ms-MY':'en-MY',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(key+'T00:00:00'));
+}
 let bnplViewDate=new Date();
 bnplViewDate=new Date(bnplViewDate.getFullYear(),bnplViewDate.getMonth(),1);
 
@@ -2200,12 +2217,14 @@ function setBnplMonthFilter(v){
   if(!v)return;
   const m=/^(\d{4})-(\d{2})$/.exec(v);
   if(!m)return;
+  bnplDueFilterValue='';
   bnplViewDate=new Date(+m[1],(+m[2])-1,1);
   renderV18BNPL();
   if(typeof renderBNPLForecastV24==='function')renderBNPLForecastV24();
 }
 function resetBnplMonthFilter(){
   const n=new Date();
+  bnplDueFilterValue='';
   bnplViewDate=new Date(n.getFullYear(),n.getMonth(),1);
   renderV18BNPL();
   if(typeof renderBNPLForecastV24==='function')renderBNPLForecastV24();
@@ -2294,7 +2313,25 @@ function renderV18Money(){
 function renderV18BNPL(){
   const n=bnplViewDate;
   const filtered=(db.bnpl||[]).map((p,i)=>({...p,i})).filter(p=>v18OwnerMatch(p,bnplOwnerFilter));
-  const active=filtered.filter(p=>bnplActiveInMonth(p,n));
+  const active=filtered.filter(p=>bnplActiveInMonth(p,n))
+    .map(p=>({...p,dueKey:bnplDueKey(p,n)}))
+    .sort((a,b)=>a.dueKey.localeCompare(b.dueKey)||a.i-b.i);
+  const dates=[...new Set(active.map(p=>p.dueKey))];
+  if(bnplDueFilterValue&&!dates.includes(bnplDueFilterValue))bnplDueFilterValue='';
+  const dueFilter=document.getElementById('bnplDueFilter');
+  setText('bnplDueFilterLabel',L('Filter Tarikh Bayaran','Filter Due Date'));
+  if(dueFilter){
+    dueFilter.replaceChildren(new Option(L('Semua tarikh','All dates'),''),...dates.map(k=>new Option(bnplDueFilterLabelFor(k),k)));
+    dueFilter.value=bnplDueFilterValue;
+  }
+  const visible=bnplDueFilterValue?active.filter(p=>p.dueKey===bnplDueFilterValue):active;
+  const dueSummary=document.getElementById('bnplDueFilterSummary');
+  if(dueSummary){
+    dueSummary.classList.toggle('hidden',!bnplDueFilterValue);
+    const dateTotal=visible.reduce((sum,p)=>sum+bnplInstallment(p),0);
+    const dateUnpaid=visible.filter(p=>!bnplPaidThisMonth(p,n)).reduce((sum,p)=>sum+bnplInstallment(p),0);
+    dueSummary.textContent=L('Jumlah tarikh ini: ','Total for this date: ')+rm(dateTotal)+' • '+L('Belum bayar: ','Unpaid: ')+rm(dateUnpaid);
+  }
   const monthLabel=commitMonthLabel(n);
 
   const monthInput=document.getElementById('bnplMonthFilter');
@@ -2322,7 +2359,7 @@ function renderV18BNPL(){
   setText('bnplPurchaseCountLabel',L('JUMLAH PEMBELIAN','NUMBER OF PURCHASES'));
   setText('bnplPurchaseHint',L('Harga pembelian asal • semua rekod BNPL','Original purchase price • all BNPL records'));
 
-  if(document.getElementById('bnplList'))bnplList.innerHTML=active.map(p=>{
+  if(document.getElementById('bnplList'))bnplList.innerHTML=visible.map(p=>{
     const inst=bnplInstallment(p),paid=bnplPaidThisMonth(p,n),total=bnplPlanTotal(p);
     const dueDate=bnplDueDateInMonth(p,n);
     const dueLabel=dueDate&&!Number.isNaN(dueDate.getTime())?new Intl.DateTimeFormat(lang==='bm'?'ms-MY':'en-MY',{day:'2-digit',month:'short',year:'numeric'}).format(dueDate):L('Belum ditetapkan','Not set');
